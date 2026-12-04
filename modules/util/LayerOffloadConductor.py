@@ -248,14 +248,21 @@ class StaticLayerAllocator:
             # host/pinned cache, resident model (classic offload, or streaming with cache_in_ram on): the chunks are
             # allocated lazily (per ensure_allocation) to cap peak host RAM while the resident model is copied into
             # the pinned cache (and, on evict, cloned back out of it), which a single eager buffer would roughly double.
-            num_cache_tensors = min(
-                # no more than 10% overhead
-                math.ceil(int(cache_bytes * 0.10) / self.__max_tensor_bytes),
-                # at least twice self.__max_tensor_bytes for each tensor
-                math.ceil(cache_bytes / (self.__max_tensor_bytes * 2)),
-                # no more than 10 cache tensors
-                10
-            )
+            if self.__max_tensor_bytes == 0:
+                # no layer contributed a single offload tensor: the layer list matched nothing (an architecture the
+                # checkpointing helper has no decoder-layer class for), so there is nothing to size the chunks from.
+                # Fall back to one buffer instead of dividing by zero; the caller's layer walk then finds nothing to
+                # offload, which is the same outcome as a conductor that was never built.
+                num_cache_tensors = 1
+            else:
+                num_cache_tensors = min(
+                    # no more than 10% overhead
+                    math.ceil(int(cache_bytes * 0.10) / self.__max_tensor_bytes),
+                    # at least twice self.__max_tensor_bytes for each tensor
+                    math.ceil(cache_bytes / (self.__max_tensor_bytes * 2)),
+                    # no more than 10 cache tensors
+                    10
+                )
         # the alignment budget must cover EVERY tensor packed into a cache tensor: allocate_like wastes up to
         # TENSOR_ALIGNMENT_BYTES per tensor and the ring wrap is unguarded, so a fixed total would silently
         # overwrite live weights once a cache tensor holds enough tensors. Size it from the actual tensor count.

@@ -22,6 +22,7 @@ from transformers.models.gemma2.modeling_gemma2 import Gemma2DecoderLayer
 from transformers.models.llama.modeling_llama import LlamaDecoderLayer
 from transformers.models.mistral.modeling_mistral import MistralDecoderLayer
 from transformers.models.ministral.modeling_ministral import MinistralDecoderLayer
+from transformers.models.ministral3.modeling_ministral3 import Ministral3DecoderLayer
 from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLDecoderLayer
 from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer
 from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5DecoderLayer
@@ -471,6 +472,7 @@ def enable_checkpointing_for_mistral_encoder_layers(
     return enable_checkpointing(model, config, part, False, [
         (MistralDecoderLayer, []),  # no activation offloading: this encoder is never trained
         (MinistralDecoderLayer, []),  # Mistral3Model wraps a MinistralModel as language_model (transformers 5.x)
+        (Ministral3DecoderLayer, []),  # ERNIE-Image's text encoder: Mistral3Model wraps a Ministral3Model (text_config.model_type=ministral3)
     ])
 
 
