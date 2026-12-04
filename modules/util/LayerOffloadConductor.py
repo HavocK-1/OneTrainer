@@ -386,6 +386,15 @@ class LayerOffloadStrategy:
             layer_offload_fraction: float,
     ):
         layer_bytes = [sum([get_offload_tensor_bytes(x) for x in layer.modules()]) for layer in layers]
+        if not layer_bytes:
+            # no layers were registered for this part (architecture mismatch): nothing to offload
+            self.initial_loaded_layers = []
+            self.forward_backward_loaded_layers = []
+            self.forward_forward_loaded_layers = []
+            self.backward_forward_loaded_layers = []
+            self.max_loaded_bytes = 0
+            self.max_offloaded_bytes = 0
+            return
         total_bytes = sum(layer_bytes)
         target_loaded_bytes = int(total_bytes * (1.0 - layer_offload_fraction))
 
