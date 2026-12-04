@@ -197,16 +197,16 @@ class BaseModelTabView:
 
         encoders = model_type.text_encoder_parts()
         for index, part in enumerate(encoders, start=1):
-            part_dtype(part, f"Text Encoder {index}" if len(encoders) > 1 else "Text Encoder")
+            part_dtype(part, f"Text Encoder {index}" if len(encoders) > 1 else "Text Encoder", a8=True)
         if "vae" in parts:
-            part_dtype("vae", "VAE")
+            part_dtype("vae", "VAE", a8=True)
         if "unconditional_transformer" in parts:
             part_dtype("unconditional_transformer", "Unconditional Transformer", a8=True,
                        tooltip="The weight data type of the unconditional transformer, used for the negative branch of CFG during sampling")
         for part, name in (("effnet_encoder", "Effnet Encoder"), ("decoder", "Decoder"),
                            ("decoder_text_encoder", "Decoder Text Encoder"), ("decoder_vqgan", "Decoder VQGAN")):
             if part in parts:
-                part_dtype(part, name)
+                part_dtype(part, name, a8=(part == "decoder_text_encoder"))
 
         self.components.label(frame, row, 0, "Output Data Type", tooltip="Precision to use when saving the output model")
         self.components.options_kv(frame, row, 1, [
