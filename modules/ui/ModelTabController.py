@@ -17,9 +17,10 @@ class ModelTabController:
         model_type = self.train_config.model_type
         # The transformer override path exists only for these architectures; SD3, PixArt, Sana
         # and HiDream have a transformer but expose no override field. Ideogram is excluded
-        # because its diffusers transformer class does not support from_single_file.
+        # because its model loader has no transformer override path.
         return (
             model_type.is_flux()
+            or model_type.is_krea2()
             or model_type.is_z_image()
             or model_type.is_ernie()
             or model_type.is_chroma()
