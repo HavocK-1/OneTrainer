@@ -19,6 +19,11 @@ from modules.util.TrainProgress import TrainProgress
 import torch
 from torch import Tensor
 
+from diffusers import AttentionBackendName
+from diffusers.models.attention import AttentionModuleMixin
+
+from modules.util.enum.AttentionMechanism import AttentionMechanism
+
 
 class BaseErnieSetup(
     BaseModelSetup,
@@ -47,6 +52,14 @@ class BaseErnieSetup(
         self._setup_model_part(model, config, "vae", config.vae)
 
         self._set_attention_backend(model.transformer, config.attention_mechanism, mask=True)
+
+        # The ERNIE transformer always builds a joint image+text attention mask from text_lens, so flash-attn 2
+        # rejects it ("attn_mask is not supported for flash-attn 2") even when no text token is padded out.
+        # Pin the attention processors to native SDPA (mask-capable) when flash is selected, like the Anima fix.
+        if config.attention_mechanism == AttentionMechanism.FLASH:
+            for module in model.transformer.modules():
+                if isinstance(module, AttentionModuleMixin):
+                    module.processor._attention_backend = AttentionBackendName.NATIVE
 
     def predict(
             self,
