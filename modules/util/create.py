@@ -930,14 +930,23 @@ def create_optimizer(
             state_dict['state'] = state
             state_dict['param_groups'] = param_groups
 
+        # adv_optm's fix_loaded_state_dtype casts every floating-point state to the quantized
+        # base dtype (uint8 for int8_sr), which breaks non-quantized helper states such as
+        # kourkoutas_r_ema and spectral_u/spectral_v. Restore the dtypes that were saved.
+        saved_dtypes = {
+            index: {key: value.dtype for key, value in param_state.items() if isinstance(value, torch.Tensor)}
+            for index, param_state in state_dict['state'].items()
+        }
+
         optimizer.load_state_dict(state_dict)
 
-        # adv_optm's fix_loaded_state_dtype casts all float states to the quantized base dtype
-        # (uint8 for int8_sr), but kourkoutas_r_ema is a float32 helper, not a quantized state
-        for param_state in optimizer.state.values():
-            r_ema = param_state.get('kourkoutas_r_ema')
-            if isinstance(r_ema, torch.Tensor) and r_ema.dtype != torch.float32:
-                param_state['kourkoutas_r_ema'] = r_ema.float()
+        index_of_param = {id(param): i for i, param in enumerate(
+            param for group in optimizer.param_groups for param in group['params'])}
+        for param, param_state in optimizer.state.items():
+            for key, dtype in saved_dtypes.get(index_of_param.get(id(param)), {}).items():
+                value = param_state.get(key)
+                if isinstance(value, torch.Tensor) and value.dtype != dtype:
+                    param_state[key] = value.to(dtype)
 
     return optimizer
 
