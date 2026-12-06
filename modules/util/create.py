@@ -932,6 +932,13 @@ def create_optimizer(
 
         optimizer.load_state_dict(state_dict)
 
+        # adv_optm's fix_loaded_state_dtype casts all float states to the quantized base dtype
+        # (uint8 for int8_sr), but kourkoutas_r_ema is a float32 helper, not a quantized state
+        for param_state in optimizer.state.values():
+            r_ema = param_state.get('kourkoutas_r_ema')
+            if isinstance(r_ema, torch.Tensor) and r_ema.dtype != torch.float32:
+                param_state['kourkoutas_r_ema'] = r_ema.float()
+
     return optimizer
 
 
