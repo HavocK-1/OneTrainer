@@ -20,7 +20,7 @@ from diffusers import (
 )
 from transformers import Qwen2Tokenizer, Qwen3Model, T5TokenizerFast
 
-PROMPT_MAX_LENGTH = 512
+PROMPT_MAX_LENGTH = 2048
 
 
 class AnimaModel(BaseModel):
@@ -217,7 +217,7 @@ class AnimaModel(BaseModel):
             "text_encoder", text_encoder_dropout_mask, text_encoder_output,
         )
 
-        # conditioner output is always (B, 512, 1024) and fully dense (zeros for padding positions);
+        # conditioner output is (B, PROMPT_MAX_LENGTH, 1024) and fully dense (zeros for padding positions);
         # the Cosmos transformer takes encoder_hidden_states with no separate text attention mask.
         return text_encoder_output
 

@@ -78,7 +78,7 @@ class BaseAnimaSetup(
             generator.manual_seed(batch_seed)
             rand = Random(batch_seed)
 
-            # Anima encode_text returns a plain Tensor (no mask); conditioner output is (B,512,1024).
+            # Anima encode_text returns a plain Tensor (no mask); conditioner output is (B, PROMPT_MAX_LENGTH, 1024).
             text_encoder_output = model.encode_text(
                 train_device=self.train_device,
                 batch_size=batch['latent_image'].shape[0],

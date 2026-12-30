@@ -36,7 +36,7 @@ class AnimaBaseDataLoader(
         # Anima has no chat template — tokenize raw prompt with both tokenizers
         tokenize_prompt = Tokenize(in_name='prompt', tokens_out_name='tokens', mask_out_name='tokens_mask', tokenizer=model.tokenizer, max_token_length=PROMPT_MAX_LENGTH)
         tokenize_t5 = Tokenize(in_name='prompt', tokens_out_name='t5_tokens', mask_out_name='t5_tokens_mask', tokenizer=model.t5_tokenizer, max_token_length=PROMPT_MAX_LENGTH)
-        # EncodeAnimaText runs Qwen3 encoder + AnimaTextConditioner; output is fixed (512, 1024)
+        # EncodeAnimaText runs Qwen3 encoder + AnimaTextConditioner; output is (PROMPT_MAX_LENGTH, 1024)
         encode_prompt = EncodeAnimaText(
             tokens_name='tokens', tokens_attention_mask_name='tokens_mask',
             t5_tokens_name='t5_tokens', t5_tokens_attention_mask_name='t5_tokens_mask',
