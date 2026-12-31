@@ -79,8 +79,7 @@ class BaseMossSetup(
             latent_noise = self._create_noise(scaled_latent_image, config, generator)
 
             shift = model.calculate_timestep_shift(scaled_latent_image.shape[-2], scaled_latent_image.shape[-1])
-            timestep = self._get_timestep_discrete(
-                model.noise_scheduler.config['num_train_timesteps'],
+            timestep = self._get_timestep_continuous(
                 deterministic,
                 generator,
                 scaled_latent_image.shape[0],
@@ -88,11 +87,10 @@ class BaseMossSetup(
                 shift = shift if config.dynamic_timestep_shifting else config.timestep_shift,
             )
 
-            scaled_noisy_latent_image, sigma = self._add_noise_discrete(
+            scaled_noisy_latent_image, sigma = self._add_noise_continuous(
                 scaled_latent_image,
                 latent_noise,
                 timestep,
-                model.noise_scheduler.timesteps,
             )
 
             latent_input = scaled_noisy_latent_image
@@ -105,7 +103,7 @@ class BaseMossSetup(
             predicted_flow = model.transformer(
                 hidden_states=latent_input.to(dtype=model.train_dtype.torch_dtype()),
                 encoder_hidden_states=text_encoder_output.to(dtype=model.train_dtype.torch_dtype()),
-                timestep=timestep,
+                timestep=sigma.flatten() * model.noise_scheduler.config['num_train_timesteps'],
                 encoder_attention_mask=text_attention_mask,
                 return_dict=False,
             )[0]
@@ -142,8 +140,6 @@ class BaseMossSetup(
             batch=batch,
             data=data,
             config=config,
-            train_device=self.train_device,
-            sigmas=model.noise_scheduler.sigmas,
         ).mean()
 
     def _create_new_append_token(

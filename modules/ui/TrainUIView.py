@@ -38,7 +38,7 @@ from modules.util.ui.pyside6_settings import MainWindowSettings
 from modules.util.ui.pyside6_util import QtABCMeta, fit_form
 from modules.util.ui.PySide6UIState import PySide6UIState
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QFileDialog, QGridLayout, QMainWindow, QMessageBox, QTabWidget, QWidget
 
@@ -48,6 +48,8 @@ class BaseTrainUIView(ABC):
         self.components = components
         self.controller = controller
         self.ui_state = ui_state
+        self._training_only_buttons = []
+        self._idle_only_buttons = []
 
     def _should_show_output_embedding_toggle(self) -> bool:
         return not self.controller.train_config.model_type.is_moss()
@@ -80,6 +82,9 @@ class BaseTrainUIView(ABC):
 
     @abstractmethod
     def show_validation_errors(self, errors: list[str]): pass
+
+    @abstractmethod
+    def show_warning(self, title: str, message: str): pass
 
     @abstractmethod
     def confirm(self, title: str, message: str) -> bool: pass
@@ -202,9 +207,13 @@ class BaseTrainUIView(ABC):
             ("JPG", ImageFormat.JPG),
         ], ui_state, "sample_image_format")
 
-        self.components.button(top_frame, 0, 6, "sample now", self.sample_now)
+        self._training_only_buttons.append(
+            self.components.button(top_frame, 0, 6, "sample now", self.sample_now)
+        )
 
-        self.components.button(top_frame, 0, 7, "manual sample", self.open_manual_sample_window)
+        self._training_only_buttons.append(
+            self.components.button(top_frame, 0, 7, "manual sample", self.open_manual_sample_window)
+        )
 
         self.components.label(sub_frame, 0, 0, "Non-EMA Sampling",
                          tooltip="Whether to include non-ema sampling when using ema.")
@@ -221,7 +230,9 @@ class BaseTrainUIView(ABC):
         self.components.time_entry(frame, 0, 1, ui_state, "backup_after", "backup_after_unit", max_width=5)
 
         # backup now
-        self.components.button(frame, 0, 3, "backup now", self.backup_now, sticky="nw")
+        self._training_only_buttons.append(
+            self.components.button(frame, 0, 3, "backup now", self.backup_now, sticky="nw")
+        )
 
         # rolling backup
         self.components.label(frame, 1, 0, "Rolling Backup",
@@ -244,7 +255,9 @@ class BaseTrainUIView(ABC):
         self.components.time_entry(frame, 4, 1, ui_state, "save_every", "save_every_unit", max_width=5)
 
         # save now
-        self.components.button(frame, 4, 3, "save now", self.save_now, sticky="nw")
+        self._training_only_buttons.append(
+            self.components.button(frame, 4, 3, "save now", self.save_now, sticky="nw")
+        )
 
         # skip save
         self.components.label(frame, 5, 0, "Skip First",
@@ -308,7 +321,9 @@ class BaseTrainUIView(ABC):
         # sample
         self.components.label(frame, 3, 0, "Sampling Tool",
                          tooltip="Open the model sampling tool")
-        self.components.button(frame, 3, 1, "Open", self.open_sampling_tool)
+        self._idle_only_buttons.append(
+            self.components.button(frame, 3, 1, "Open", self.open_sampling_tool)
+        )
 
         self.components.label(frame, 4, 0, "Profiling Tool",
                          tooltip="Open the profiling tools.")
@@ -335,6 +350,7 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         self.eta_label = None
         self.training_button = None
         self.export_button = None
+        self._warning_dialogs: dict[str, QMessageBox] = {}
         self.tabview: QTabWidget | None = None
         self._tab_widgets: dict[str, QWidget] = {}
 
@@ -365,6 +381,7 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         central_lo.addWidget(bottom, 2, 0)
 
         self._create_tabs()
+        self._set_training_action_buttons("idle")
         self.change_training_method(self.controller.train_config.training_method)
         self._update_additional_embeddings_tab(self.controller.train_config.model_type)
         self.controller.sync_run_name(is_new_invocation=True)
@@ -372,9 +389,8 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         self._profiling_controller = ProfilingWindowController()
         self.profiling_window = self._profiling_controller.create_window(self, ProfilingWindowView)
 
-        self.controller._check_start_always_on_tensorboard()
-        self.workspace_dir_trace_id = self.ui_state.add_var_trace(
-            "workspace_dir", self.controller._on_workspace_dir_change_trace
+        self._unbind_tensorboard = self.controller.tensorboard.bind_ui_state(
+            self.ui_state, self.controller.train_config
         )
         self.window_settings = MainWindowSettings(self, self.tabview, self._tab_widgets, QSettings())
         self.window_settings.restore()
@@ -389,8 +405,8 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
             event.ignore()
             return
         self.top_bar_component.save_default()
-        self.controller._stop_always_on_tensorboard()
-        self.ui_state.remove_var_trace("workspace_dir", self.workspace_dir_trace_id)
+        self._unbind_tensorboard()
+        self.controller.tensorboard.shutdown()
         self.window_settings.save()
         event.accept()
 
@@ -407,6 +423,8 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         self.controller.sync_run_name(is_new_invocation=True)
         self.eta_label.setText("")
         self._set_training_button_style("idle")
+        if self.controller.sample_window is not None and self.controller.sample_window.controller.use_external_model:
+            self.controller.sample_window.on_training_stopped()
 
     def on_training_stopping(self):
         self._set_training_button_style("stopping")
@@ -439,6 +457,23 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         QMessageBox.critical(self, "Cannot Start Training",
                              f"Please fix the following errors before training:\n\n{bullet_list}")
 
+    def show_warning(self, title: str, message: str):
+        existing = self._warning_dialogs.get(title)
+        if existing is not None:
+            existing.setText(message)
+            existing.raise_()
+            return
+        box = QMessageBox(QMessageBox.Icon.Warning, title, message, QMessageBox.StandardButton.Ok, self)
+        box.setWindowModality(Qt.WindowModality.NonModal)
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self._warning_dialogs[title] = box
+        box.finished.connect(
+            lambda _result, t=title, b=box: (
+                self._warning_dialogs.pop(t, None) if self._warning_dialogs.get(t) is b else None
+            )
+        )
+        box.show()
+
     def confirm(self, title: str, message: str) -> bool:
         buttons = QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
         return QMessageBox.question(self, title, message, buttons) == QMessageBox.StandardButton.Ok
@@ -462,7 +497,11 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         window.exec()
 
     def show_window(self, window):
+        if window.isMinimized():
+            window.showNormal()
         window.show()
+        window.raise_()
+        window.activateWindow()
 
     def connect_window_closed(self, window, callback):
         window.finished.connect(lambda _: callback())
@@ -507,11 +546,7 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         return tab_page
 
     def _configure_general_frame(self, frame):
-        controller = GeneralTabController(
-            local_gpu_count=self.controller._local_gpu_count,
-            on_workspace_dir_change=self.controller._on_workspace_dir_change,
-            on_always_on_tensorboard_toggle=self.controller._on_always_on_tensorboard_toggle,
-        )
+        controller = GeneralTabController(local_gpu_count=self.controller._local_gpu_count)
         self.general_tab = GeneralTabView(frame, controller, self.ui_state)
         lo = pyside6_components._layout(frame)
         lo.setColumnStretch(0, 1)
@@ -629,6 +664,8 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
         if self.lora_tab:
             self.lora_tab.refresh_ui()
         if self.sampling_tab:
+            if not self.ui_state.updating:
+                self.sampling_tab.apply_model_type_cfg()
             self.sampling_tab.refresh_ui()
         # embedding tab is built once; rebuild it so model-specific controls
         # (e.g. hiding the output embedding toggle for Moss) reflect the new model type
@@ -672,13 +709,24 @@ class TrainView(BaseTrainUIView, QMainWindow, metaclass=QtABCMeta):
             self.tabview.addTab(tab_page, 'embedding')
             self._tab_widgets['embedding'] = tab_page
 
-    def load_preset(self):
+    def load_preset(self, is_built_in_preset: bool = False):
         if self.general_tab:
             self.general_tab.refresh_availability()
         if self.additional_embeddings_tab:
             self.additional_embeddings_tab.refresh_ui()
+        if is_built_in_preset and self.sampling_tab:
+            self.sampling_tab.apply_model_type_cfg()
+            self.sampling_tab.refresh_ui()
+        self.controller.tensorboard.sync(self.controller.train_config)
+
+    def _set_training_action_buttons(self, mode: str):
+        for button in self._training_only_buttons:
+            button.setEnabled(mode == "running")
+        for button in self._idle_only_buttons:
+            button.setEnabled(mode == "idle")
 
     def _set_training_button_style(self, mode: str):
+        self._set_training_action_buttons(mode)
         if not self.training_button:
             return
         styles = {
